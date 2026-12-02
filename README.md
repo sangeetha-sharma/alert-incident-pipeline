@@ -12,9 +12,10 @@ Python, FastAPI, PostgreSQL, SQLAlchemy, Alembic, Docker Compose, pytest, GitHub
 ## Run locally
 ```bash
 uv sync
+docker compose up -d
 uv run fastapi dev app/main.py
 ```
-Then open http://localhost:8000/docs
+Then open http://localhost:8000/docs. `/health` also shows whether the database is reachable.
 
 ## Run tests
 ```bash
@@ -26,8 +27,3 @@ uv run pytest
 - [ ] **v0.2** Alert ingestion: idempotent alerts, deduplicated into incidents
 - [ ] **v0.3** Background processing: Postgres-based queue, retries, dead letters, outbox notifications
 - [ ] **v1.0** Metrics and AI summaries of resolved incidents
-
-What's in it:
-- ![CI](...badge.svg) is the CI badge: an image GitHub draws as green or red. It will show "no status" until Piece 6 adds the CI file.
-- uv sync is the command for anyone who clones your repo. It reads uv.lock and installs the exact same versions you have.
-- The roadmap uses - [ ] checkboxes that you'll tick on each release day.
