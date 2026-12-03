@@ -13,6 +13,7 @@ Python, FastAPI, PostgreSQL, SQLAlchemy, Alembic, Docker Compose, pytest, GitHub
 ```bash
 uv sync
 docker compose up -d
+uv run alembic upgrade head
 uv run fastapi dev app/main.py
 ```
 Then open http://localhost:8000/docs. `/health` also shows whether the database is reachable.
