@@ -1,0 +1,28 @@
+from datetime import datetime
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+
+Severity = Literal["critical", "high", "medium", "low"]
+Status = Literal["open", "acknowledged", "resolved"]
+
+
+class IncidentCreate(BaseModel):
+    title: str = Field(min_length=1, max_length=200)
+    service: str = Field(min_length=1, max_length=100)
+    severity: Severity
+    fingerprint: str = Field(min_length=1, max_length=64)
+
+
+class IncidentRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    title: str
+    service: str
+    severity: Severity
+    status: Status
+    fingerprint: str
+    created_at: datetime
+    acknowledged_at: datetime | None
+    resolved_at: datetime | None
