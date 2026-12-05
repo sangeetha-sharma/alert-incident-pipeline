@@ -19,12 +19,22 @@ uv run fastapi dev app/main.py
 Then open http://localhost:8000/docs. `/health` also shows whether the database is reachable.
 
 ## Run tests
+Tests use a separate database, `incidents_test` (create it once):
 ```bash
+docker compose exec db createdb -U postgres incidents_test
 uv run pytest
 ```
 
+## API (v0.1)
+- `POST /incidents`: create an incident (status starts as `open`)
+- `GET /incidents/{id}`: get one incident (404 if missing)
+- `GET /incidents?status=open`: list incidents, optionally by status
+- `PATCH /incidents/{id}/status`: change the status
+
+Status rules: `open → acknowledged → resolved`, or `open → resolved`. Any other change returns **409 Conflict**. Each change sets `acknowledged_at` or `resolved_at`.
+
 ## Roadmap
-- [ ] **v0.1** Incident core: create, list and update incidents with a status state machine
+- [x] **v0.1** Incident core: create, list and update incidents with a status state machine
 - [ ] **v0.2** Alert ingestion: idempotent alerts, deduplicated into incidents
 - [ ] **v0.3** Background processing: Postgres-based queue, retries, dead letters, outbox notifications
 - [ ] **v1.0** Metrics and AI summaries of resolved incidents

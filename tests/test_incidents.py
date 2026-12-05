@@ -43,3 +43,53 @@ def test_list_incidents_filters_by_status(client):
     assert len(client.get("/incidents").json()) == 1
     assert len(client.get("/incidents?status=open").json()) == 1
     assert client.get("/incidents?status=resolved").json() == []
+
+
+def change_status(client, incident_id, new_status):
+    return client.patch(f"/incidents/{incident_id}/status", json={"status": new_status})
+
+
+def test_open_to_acknowledged_to_resolved(client):
+    incident_id = client.post("/incidents", json=NEW_INCIDENT).json()["id"]
+
+    acked = change_status(client, incident_id, "acknowledged")
+    resolved = change_status(client, incident_id, "resolved")
+
+    assert acked.status_code == 200
+    assert acked.json()["acknowledged_at"] is not None
+    assert resolved.status_code == 200
+    assert resolved.json()["status"] == "resolved"
+    assert resolved.json()["resolved_at"] is not None
+
+
+def test_open_to_resolved_directly(client):
+    incident_id = client.post("/incidents", json=NEW_INCIDENT).json()["id"]
+
+    response = change_status(client, incident_id, "resolved")
+
+    assert response.status_code == 200
+    assert response.json()["acknowledged_at"] is None
+
+
+def test_resolved_cannot_change_again_returns_409(client):
+    incident_id = client.post("/incidents", json=NEW_INCIDENT).json()["id"]
+    change_status(client, incident_id, "resolved")
+
+    response = change_status(client, incident_id, "acknowledged")
+
+    assert response.status_code == 409
+
+
+def test_acknowledge_twice_returns_409(client):
+    incident_id = client.post("/incidents", json=NEW_INCIDENT).json()["id"]
+    change_status(client, incident_id, "acknowledged")
+
+    response = change_status(client, incident_id, "acknowledged")
+
+    assert response.status_code == 409
+
+
+def test_change_status_of_missing_incident_returns_404(client):
+    response = change_status(client, 999, "resolved")
+
+    assert response.status_code == 404

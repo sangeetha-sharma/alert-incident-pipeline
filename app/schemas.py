@@ -26,3 +26,7 @@ class IncidentRead(BaseModel):
     created_at: datetime
     acknowledged_at: datetime | None
     resolved_at: datetime | None
+
+
+class StatusUpdate(BaseModel):
+    status: Literal["acknowledged", "resolved"]
