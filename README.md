@@ -25,13 +25,16 @@ docker compose exec db createdb -U postgres incidents_test
 uv run pytest
 ```
 
-## API (v0.1)
+## API
 - `POST /incidents`: create an incident (status starts as `open`)
 - `GET /incidents/{id}`: get one incident (404 if missing)
 - `GET /incidents?status=open`: list incidents, optionally by status
 - `PATCH /incidents/{id}/status`: change the status
+- `GET /incidents/{id}/timeline`: the incident's events, oldest first (404 if missing)
 
 Status rules: `open → acknowledged → resolved`, or `open → resolved`. Any other change returns **409 Conflict**. Each change sets `acknowledged_at` or `resolved_at`.
+
+Each status change also writes a timeline event, in the same transaction as the change.
 
 ## Roadmap
 - [x] **v0.1** Incident core: create, list and update incidents with a status state machine

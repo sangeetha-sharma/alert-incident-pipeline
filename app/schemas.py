@@ -30,3 +30,12 @@ class IncidentRead(BaseModel):
 
 class StatusUpdate(BaseModel):
     status: Literal["acknowledged", "resolved"]
+
+
+class IncidentEventRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    event_type: str
+    message: str
+    created_at: datetime
