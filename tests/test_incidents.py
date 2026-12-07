@@ -93,3 +93,21 @@ def test_change_status_of_missing_incident_returns_404(client):
     response = change_status(client, 999, "resolved")
 
     assert response.status_code == 404
+
+
+def test_timeline_lists_status_changes_in_order(client):
+    incident_id = client.post("/incidents", json=NEW_INCIDENT).json()["id"]
+    change_status(client, incident_id, "acknowledged")
+    change_status(client, incident_id, "resolved")
+
+    response = client.get(f"/incidents/{incident_id}/timeline")
+
+    assert response.status_code == 200
+    messages = [event["message"] for event in response.json()]
+    assert messages == ["open -> acknowledged", "acknowledged -> resolved"]
+
+
+def test_timeline_of_missing_incident_returns_404(client):
+    response = client.get("/incidents/999/timeline")
+
+    assert response.status_code == 404

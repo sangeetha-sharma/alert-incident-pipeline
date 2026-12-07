@@ -6,8 +6,14 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.db import check_database, get_db
-from app.models import Incident
-from app.schemas import IncidentCreate, IncidentRead, Status, StatusUpdate
+from app.models import Incident, IncidentEvent
+from app.schemas import (
+    IncidentCreate,
+    IncidentEventRead,
+    IncidentRead,
+    Status,
+    StatusUpdate,
+)
 
 app = FastAPI(title="Alert Incident Pipeline")
 DbSession = Annotated[Session, Depends(get_db)]
@@ -68,6 +74,7 @@ def change_status(incident_id: int, data: StatusUpdate, db: DbSession):
             detail=f"Cannot change status from {incident.status} to {data.status}",
         )
 
+    old_status = incident.status
     incident.status = data.status
     now = datetime.now(UTC)
     if data.status == "acknowledged":
@@ -75,6 +82,26 @@ def change_status(incident_id: int, data: StatusUpdate, db: DbSession):
     else:
         incident.resolved_at = now
 
+    db.add(
+        IncidentEvent(
+            incident_id=incident.id,
+            event_type="status_changed",
+            message=f"{old_status} -> {data.status}",
+        )
+    )
     db.commit()
     db.refresh(incident)
     return incident
+
+
+@app.get("/incidents/{incident_id}/timeline", response_model=list[IncidentEventRead])
+def get_incident_timeline(incident_id: int, db: DbSession):
+    if db.get(Incident, incident_id) is None:
+        raise HTTPException(status_code=404, detail="Incident not found")
+
+    query = (
+        select(IncidentEvent)
+        .where(IncidentEvent.incident_id == incident_id)
+        .order_by(IncidentEvent.created_at, IncidentEvent.id)
+    )
+    return db.scalars(query).all()
