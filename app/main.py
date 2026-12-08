@@ -1,13 +1,16 @@
+import secrets
 from datetime import UTC, datetime
 from typing import Annotated
 
-from fastapi import Depends, FastAPI, HTTPException, Response, status
+from fastapi import Depends, FastAPI, Header, HTTPException, Response, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.config import settings
 from app.db import check_database, get_db
-from app.models import Incident, IncidentEvent
+from app.models import Alert, Incident, IncidentEvent
 from app.schemas import (
+    AlertWebhook,
     IncidentCreate,
     IncidentEventRead,
     IncidentRead,
@@ -105,3 +108,20 @@ def get_incident_timeline(incident_id: int, db: DbSession):
         .order_by(IncidentEvent.created_at, IncidentEvent.id)
     )
     return db.scalars(query).all()
+
+
+def require_api_key(x_api_key: Annotated[str | None, Header()] = None) -> None:
+    if x_api_key is None or not secrets.compare_digest(x_api_key, settings.api_key):
+        raise HTTPException(status_code=401, detail="Invalid or missing API key")
+
+
+@app.post(
+    "/alerts",
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(require_api_key)],
+)
+def receive_alerts(data: AlertWebhook, db: DbSession) -> dict[str, int]:
+    for alert in data.alerts:
+        db.add(Alert(**alert.model_dump()))
+    db.commit()
+    return {"received": len(data.alerts)}
