@@ -39,3 +39,19 @@ class IncidentEventRead(BaseModel):
     event_type: str
     message: str
     created_at: datetime
+
+
+AlertStatus = Literal["firing", "resolved"]
+
+
+class AlertIn(BaseModel):
+    external_id: str = Field(min_length=1, max_length=100)
+    status: AlertStatus
+    fingerprint: str = Field(min_length=1, max_length=64)
+    service: str = Field(min_length=1, max_length=100)
+    severity: Severity
+    summary: str = Field(min_length=1, max_length=200)
+
+
+class AlertWebhook(BaseModel):
+    alerts: list[AlertIn] = Field(min_length=1)

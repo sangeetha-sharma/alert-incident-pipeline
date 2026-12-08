@@ -31,6 +31,7 @@ uv run pytest
 - `GET /incidents?status=open`: list incidents, optionally by status
 - `PATCH /incidents/{id}/status`: change the status
 - `GET /incidents/{id}/timeline`: the incident's events, oldest first (404 if missing)
+- `POST /alerts`: receive a batch of alerts from a monitoring tool (webhook). Needs the `X-API-Key` header, 401 if missing or wrong. The local key is `dev-api-key`; set `API_KEY` to change it.
 
 Status rules: `open → acknowledged → resolved`, or `open → resolved`. Any other change returns **409 Conflict**. Each change sets `acknowledged_at` or `resolved_at`.
 
