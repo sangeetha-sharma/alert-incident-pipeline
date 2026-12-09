@@ -4,6 +4,7 @@ from typing import Annotated
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Response, status
 from sqlalchemy import select
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from app.config import settings
@@ -121,7 +122,13 @@ def require_api_key(x_api_key: Annotated[str | None, Header()] = None) -> None:
     dependencies=[Depends(require_api_key)],
 )
 def receive_alerts(data: AlertWebhook, db: DbSession) -> dict[str, int]:
-    for alert in data.alerts:
-        db.add(Alert(**alert.model_dump()))
+    rows = [alert.model_dump() for alert in data.alerts]
+    query = (
+        insert(Alert)
+        .values(rows)
+        .on_conflict_do_nothing(index_elements=["external_id"])
+        .returning(Alert.id)
+    )
+    stored = len(db.scalars(query).all())
     db.commit()
-    return {"received": len(data.alerts)}
+    return {"received": len(rows), "stored": stored}
