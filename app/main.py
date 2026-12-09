@@ -116,6 +116,32 @@ def require_api_key(x_api_key: Annotated[str | None, Header()] = None) -> None:
         raise HTTPException(status_code=401, detail="Invalid or missing API key")
 
 
+def add_to_incident(db: Session, alert: Alert) -> None:
+    incident = db.scalar(
+        select(Incident).where(
+            Incident.fingerprint == alert.fingerprint,
+            Incident.status != "resolved",
+        )
+    )
+    if incident is None:
+        incident = Incident(
+            title=alert.summary,
+            service=alert.service,
+            severity=alert.severity,
+            fingerprint=alert.fingerprint,
+        )
+        db.add(incident)
+        db.flush()
+
+    db.add(
+        IncidentEvent(
+            incident_id=incident.id,
+            event_type="alert_received",
+            message=f"{alert.external_id}: {alert.summary}",
+        )
+    )
+
+
 @app.post(
     "/alerts",
     status_code=status.HTTP_201_CREATED,
@@ -127,8 +153,13 @@ def receive_alerts(data: AlertWebhook, db: DbSession) -> dict[str, int]:
         insert(Alert)
         .values(rows)
         .on_conflict_do_nothing(index_elements=["external_id"])
-        .returning(Alert.id)
+        .returning(Alert)
     )
-    stored = len(db.scalars(query).all())
+    stored_alerts = db.scalars(query).all()
+
+    for alert in stored_alerts:
+        if alert.status == "firing":
+            add_to_incident(db, alert)
+
     db.commit()
-    return {"received": len(rows), "stored": stored}
+    return {"received": len(rows), "stored": len(stored_alerts)}
