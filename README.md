@@ -32,6 +32,7 @@ uv run pytest
 - `PATCH /incidents/{id}/status`: change the status
 - `GET /incidents/{id}/timeline`: the incident's events, oldest first (404 if missing)
 - `POST /alerts`: receive a batch of alerts from a monitoring tool (webhook). Needs the `X-API-Key` header, 401 if missing or wrong. The local key is `dev-api-key`; set `API_KEY` to change it.
+- Idempotent: each alert's `external_id` is stored once. Sending the same alert again still returns 201, with `"stored": 0`. The response is `{"received": n, "stored": m}`.
 
 Status rules: `open → acknowledged → resolved`, or `open → resolved`. Any other change returns **409 Conflict**. Each change sets `acknowledged_at` or `resolved_at`.
 
