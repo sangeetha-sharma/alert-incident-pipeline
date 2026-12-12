@@ -142,6 +142,27 @@ def add_to_incident(db: Session, alert: Alert) -> None:
     )
 
 
+def resolve_incident(db: Session, alert: Alert) -> None:
+    incident = db.scalar(
+        select(Incident).where(
+            Incident.fingerprint == alert.fingerprint,
+            Incident.status != "resolved",
+        )
+    )
+    if incident is None:
+        return
+
+    incident.status = "resolved"
+    incident.resolved_at = datetime.now(UTC)
+    db.add(
+        IncidentEvent(
+            incident_id=incident.id,
+            event_type="alert_resolved",
+            message=f"{alert.external_id}: {alert.summary}",
+        )
+    )
+
+
 @app.post(
     "/alerts",
     status_code=status.HTTP_201_CREATED,
@@ -160,6 +181,8 @@ def receive_alerts(data: AlertWebhook, db: DbSession) -> dict[str, int]:
     for alert in stored_alerts:
         if alert.status == "firing":
             add_to_incident(db, alert)
+        elif alert.status == "resolved":
+            resolve_incident(db, alert)
 
     db.commit()
     return {"received": len(rows), "stored": len(stored_alerts)}

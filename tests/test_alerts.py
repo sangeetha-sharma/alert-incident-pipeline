@@ -1,3 +1,5 @@
+from concurrent.futures import ThreadPoolExecutor
+
 from app.config import settings
 
 NEW_ALERTS = {
@@ -54,3 +56,41 @@ def test_three_firing_alerts_give_one_incident_with_three_events(client):
     assert incidents[0]["fingerprint"] == "checkout-5xx"
     assert len(timeline) == 3
     assert [event["event_type"] for event in timeline] == ["alert_received"] * 3
+
+
+def test_resolved_alert_resolves_open_incident(client):
+    headers = {"X-API-Key": settings.api_key}
+    firing = NEW_ALERTS["alerts"][0]
+    resolved = {**firing, "external_id": "am-1002", "status": "resolved"}
+
+    client.post("/alerts", json={"alerts": [firing]}, headers=headers)
+    client.post("/alerts", json={"alerts": [resolved]}, headers=headers)
+
+    incidents = client.get("/incidents").json()
+    timeline = client.get(f"/incidents/{incidents[0]['id']}/timeline").json()
+
+    assert len(incidents) == 1
+    assert incidents[0]["status"] == "resolved"
+    assert incidents[0]["resolved_at"] is not None
+    assert [event["event_type"] for event in timeline] == [
+        "alert_received",
+        "alert_resolved",
+    ]
+
+
+def test_same_alert_sent_at_same_time_gives_one_incident(client):
+    headers = {"X-API-Key": settings.api_key}
+
+    def send(_):
+        return client.post("/alerts", json=NEW_ALERTS, headers=headers)
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        responses = list(pool.map(send, range(2)))
+
+    incidents = client.get("/incidents").json()
+    timeline = client.get(f"/incidents/{incidents[0]['id']}/timeline").json()
+
+    assert [response.status_code for response in responses] == [201, 201]
+    assert sum(response.json()["stored"] for response in responses) == 1
+    assert len(incidents) == 1
+    assert len(timeline) == 1
