@@ -40,8 +40,13 @@ Status rules: `open → acknowledged → resolved`, or `open → resolved`. Any 
 
 Each status change also writes a timeline event, in the same transaction as the change.
 
+## Design decisions
+- **Idempotency (same message → stored once):** monitoring tools retry, so the same alert can arrive twice. `alerts.external_id` is unique and the insert uses `ON CONFLICT DO NOTHING`, so a repeat is skipped and still returns 201.
+- **Dedup (many alerts, one problem → one incident):** alerts with the same `fingerprint` join the open incident instead of creating new ones. A partial unique index (`WHERE status <> 'resolved'`) allows one open incident per fingerprint, so a problem that comes back later opens a new incident.
+- **The database is the final safety net:** both rules are database constraints, not just Python checks. Two copies of an alert sent at the same moment still give one stored alert and one incident (tested with 2 threads).
+
 ## Roadmap
 - [x] **v0.1** Incident core: create, list and update incidents with a status state machine
-- [ ] **v0.2** Alert ingestion: idempotent alerts, deduplicated into incidents
+- [x] **v0.2** Alert ingestion: idempotent alerts, deduplicated into incidents
 - [ ] **v0.3** Background processing: Postgres-based queue, retries, dead letters, outbox notifications
 - [ ] **v1.0** Metrics and AI summaries of resolved incidents

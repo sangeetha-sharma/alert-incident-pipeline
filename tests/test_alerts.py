@@ -1,3 +1,5 @@
+from concurrent.futures import ThreadPoolExecutor
+
 from app.config import settings
 
 NEW_ALERTS = {
@@ -74,3 +76,21 @@ def test_resolved_alert_resolves_open_incident(client):
         "alert_received",
         "alert_resolved",
     ]
+
+
+def test_same_alert_sent_at_same_time_gives_one_incident(client):
+    headers = {"X-API-Key": settings.api_key}
+
+    def send(_):
+        return client.post("/alerts", json=NEW_ALERTS, headers=headers)
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        responses = list(pool.map(send, range(2)))
+
+    incidents = client.get("/incidents").json()
+    timeline = client.get(f"/incidents/{incidents[0]['id']}/timeline").json()
+
+    assert [response.status_code for response in responses] == [201, 201]
+    assert sum(response.json()["stored"] for response in responses) == 1
+    assert len(incidents) == 1
+    assert len(timeline) == 1
