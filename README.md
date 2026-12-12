@@ -34,6 +34,7 @@ uv run pytest
 - `POST /alerts`: receive a batch of alerts from a monitoring tool (webhook). Needs the `X-API-Key` header, 401 if missing or wrong. The local key is `dev-api-key`; set `API_KEY` to change it.
 - Idempotent: each alert's `external_id` is stored once. Sending the same alert again still returns 201, with `"stored": 0`. The response is `{"received": n, "stored": m}`.
 - Dedup: each new `firing` alert joins the open incident with the same `fingerprint` (or creates one) and adds an `alert_received` event to its timeline. At most one open incident per fingerprint (partial unique index).
+- Auto-resolve: each new `resolved` alert resolves the open incident with the same `fingerprint`, sets `resolved_at` and adds an `alert_resolved` event. If no incident is open, the alert is only stored.
 
 Status rules: `open → acknowledged → resolved`, or `open → resolved`. Any other change returns **409 Conflict**. Each change sets `acknowledged_at` or `resolved_at`.
 
