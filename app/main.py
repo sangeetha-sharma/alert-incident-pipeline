@@ -165,7 +165,7 @@ def resolve_incident(db: Session, alert: Alert) -> None:
 
 @app.post(
     "/alerts",
-    status_code=status.HTTP_201_CREATED,
+    status_code=status.HTTP_202_ACCEPTED,
     dependencies=[Depends(require_api_key)],
 )
 def receive_alerts(data: AlertWebhook, db: DbSession) -> dict[str, int]:
@@ -177,12 +177,6 @@ def receive_alerts(data: AlertWebhook, db: DbSession) -> dict[str, int]:
         .returning(Alert)
     )
     stored_alerts = db.scalars(query).all()
-
-    for alert in stored_alerts:
-        if alert.status == "firing":
-            add_to_incident(db, alert)
-        elif alert.status == "resolved":
-            resolve_incident(db, alert)
 
     db.commit()
     return {"received": len(rows), "stored": len(stored_alerts)}
