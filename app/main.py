@@ -116,53 +116,6 @@ def require_api_key(x_api_key: Annotated[str | None, Header()] = None) -> None:
         raise HTTPException(status_code=401, detail="Invalid or missing API key")
 
 
-def add_to_incident(db: Session, alert: Alert) -> None:
-    incident = db.scalar(
-        select(Incident).where(
-            Incident.fingerprint == alert.fingerprint,
-            Incident.status != "resolved",
-        )
-    )
-    if incident is None:
-        incident = Incident(
-            title=alert.summary,
-            service=alert.service,
-            severity=alert.severity,
-            fingerprint=alert.fingerprint,
-        )
-        db.add(incident)
-        db.flush()
-
-    db.add(
-        IncidentEvent(
-            incident_id=incident.id,
-            event_type="alert_received",
-            message=f"{alert.external_id}: {alert.summary}",
-        )
-    )
-
-
-def resolve_incident(db: Session, alert: Alert) -> None:
-    incident = db.scalar(
-        select(Incident).where(
-            Incident.fingerprint == alert.fingerprint,
-            Incident.status != "resolved",
-        )
-    )
-    if incident is None:
-        return
-
-    incident.status = "resolved"
-    incident.resolved_at = datetime.now(UTC)
-    db.add(
-        IncidentEvent(
-            incident_id=incident.id,
-            event_type="alert_resolved",
-            message=f"{alert.external_id}: {alert.summary}",
-        )
-    )
-
-
 @app.post(
     "/alerts",
     status_code=status.HTTP_202_ACCEPTED,

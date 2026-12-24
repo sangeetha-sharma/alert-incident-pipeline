@@ -1,10 +1,10 @@
 from concurrent.futures import ThreadPoolExecutor
 
-import pytest
 from sqlalchemy import select
 
 from app.config import settings
 from app.models import Alert
+from app.worker import process_batch
 from tests.conftest import TestingSessionLocal
 
 NEW_ALERTS = {
@@ -19,6 +19,11 @@ NEW_ALERTS = {
         }
     ]
 }
+
+
+def run_worker():
+    with TestingSessionLocal() as session:
+        process_batch(session)
 
 
 def test_receive_alerts_with_key_returns_202(client):
@@ -61,12 +66,13 @@ def test_alert_is_saved_as_pending_and_no_incident_yet(client):
     assert client.get("/incidents").json() == []
 
 
-@pytest.mark.skip(reason="incidents are now made by the worker")
 def test_three_firing_alerts_give_one_incident_with_three_events(client):
     headers = {"X-API-Key": settings.api_key}
+
     for n in (1, 2, 3):
         alert = {**NEW_ALERTS["alerts"][0], "external_id": f"am-{n}"}
         client.post("/alerts", json={"alerts": [alert]}, headers=headers)
+    run_worker()
 
     incidents = client.get("/incidents").json()
     timeline = client.get(f"/incidents/{incidents[0]['id']}/timeline").json()
@@ -77,7 +83,6 @@ def test_three_firing_alerts_give_one_incident_with_three_events(client):
     assert [event["event_type"] for event in timeline] == ["alert_received"] * 3
 
 
-@pytest.mark.skip(reason="incidents are now made by the worker")
 def test_resolved_alert_resolves_open_incident(client):
     headers = {"X-API-Key": settings.api_key}
     firing = NEW_ALERTS["alerts"][0]
@@ -85,6 +90,7 @@ def test_resolved_alert_resolves_open_incident(client):
 
     client.post("/alerts", json={"alerts": [firing]}, headers=headers)
     client.post("/alerts", json={"alerts": [resolved]}, headers=headers)
+    run_worker()
 
     incidents = client.get("/incidents").json()
     timeline = client.get(f"/incidents/{incidents[0]['id']}/timeline").json()
@@ -98,7 +104,6 @@ def test_resolved_alert_resolves_open_incident(client):
     ]
 
 
-@pytest.mark.skip(reason="incidents are now made by the worker")
 def test_same_alert_sent_at_same_time_gives_one_incident(client):
     headers = {"X-API-Key": settings.api_key}
 
@@ -107,11 +112,12 @@ def test_same_alert_sent_at_same_time_gives_one_incident(client):
 
     with ThreadPoolExecutor(max_workers=2) as pool:
         responses = list(pool.map(send, range(2)))
+    run_worker()
 
     incidents = client.get("/incidents").json()
     timeline = client.get(f"/incidents/{incidents[0]['id']}/timeline").json()
 
-    assert [response.status_code for response in responses] == [201, 201]
+    assert [response.status_code for response in responses] == [202, 202]
     assert sum(response.json()["stored"] for response in responses) == 1
     assert len(incidents) == 1
     assert len(timeline) == 1
