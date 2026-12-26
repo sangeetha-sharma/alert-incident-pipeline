@@ -1,6 +1,6 @@
 from concurrent.futures import ThreadPoolExecutor
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 from app.config import settings
 from app.models import Alert
@@ -121,3 +121,59 @@ def test_same_alert_sent_at_same_time_gives_one_incident(client):
     assert sum(response.json()["stored"] for response in responses) == 1
     assert len(incidents) == 1
     assert len(timeline) == 1
+
+
+def fail(db, alert):
+    raise RuntimeError("forced failure")
+
+
+def get_alert():
+    with TestingSessionLocal() as session:
+        return session.scalar(select(Alert))
+
+
+def make_due_now():
+    with TestingSessionLocal() as session:
+        session.execute(update(Alert).values(next_attempt_at=None))
+        session.commit()
+
+
+def test_failing_alert_retries_then_goes_dead(client, monkeypatch):
+    monkeypatch.setattr("app.worker.add_to_incident", fail)
+    client.post("/alerts", json=NEW_ALERTS, headers={"X-API-Key": settings.api_key})
+
+    run_worker()
+    alert = get_alert()
+    assert alert.processing_status == "pending"
+    assert alert.attempts == 1
+    assert alert.next_attempt_at is not None
+
+    run_worker()
+    assert get_alert().attempts == 1
+
+    for _ in range(4):
+        make_due_now()
+        run_worker()
+
+    alert = get_alert()
+    assert alert.processing_status == "dead"
+    assert alert.attempts == 5
+    assert client.get("/incidents").json() == []
+
+
+def test_dead_alert_is_listed_with_status_dead(client, monkeypatch):
+    monkeypatch.setattr("app.worker.add_to_incident", fail)
+    headers = {"X-API-Key": settings.api_key}
+    client.post("/alerts", json=NEW_ALERTS, headers=headers)
+
+    for _ in range(5):
+        make_due_now()
+        run_worker()
+
+    dead = client.get("/alerts", params={"status": "dead"}, headers=headers)
+    pending = client.get("/alerts", params={"status": "pending"}, headers=headers)
+
+    assert dead.status_code == 200
+    assert [alert["external_id"] for alert in dead.json()] == ["am-1001"]
+    assert dead.json()[0]["attempts"] == 5
+    assert pending.json() == []

@@ -11,10 +11,12 @@ from app.config import settings
 from app.db import check_database, get_db
 from app.models import Alert, Incident, IncidentEvent
 from app.schemas import (
+    AlertRead,
     AlertWebhook,
     IncidentCreate,
     IncidentEventRead,
     IncidentRead,
+    ProcessingStatus,
     Status,
     StatusUpdate,
 )
@@ -133,3 +135,15 @@ def receive_alerts(data: AlertWebhook, db: DbSession) -> dict[str, int]:
 
     db.commit()
     return {"received": len(rows), "stored": len(stored_alerts)}
+
+
+@app.get(
+    "/alerts",
+    response_model=list[AlertRead],
+    dependencies=[Depends(require_api_key)],
+)
+def list_alerts(db: DbSession, status: ProcessingStatus | None = None):
+    query = select(Alert).order_by(Alert.id)
+    if status is not None:
+        query = query.where(Alert.processing_status == status)
+    return db.scalars(query).all()

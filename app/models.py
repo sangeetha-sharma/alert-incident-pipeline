@@ -55,6 +55,8 @@ class Alert(Base):
     severity: Mapped[str] = mapped_column(String(20))
     summary: Mapped[str] = mapped_column(String(200))
     processing_status: Mapped[str] = mapped_column(String(20), server_default="pending")
+    attempts: Mapped[int] = mapped_column(server_default="0")
+    next_attempt_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     received_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
