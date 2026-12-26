@@ -55,3 +55,18 @@ class AlertIn(BaseModel):
 
 class AlertWebhook(BaseModel):
     alerts: list[AlertIn] = Field(min_length=1)
+
+
+ProcessingStatus = Literal["pending", "processed", "dead"]
+
+
+class AlertRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    external_id: str
+    fingerprint: str
+    status: AlertStatus
+    processing_status: ProcessingStatus
+    attempts: int
+    next_attempt_at: datetime | None
