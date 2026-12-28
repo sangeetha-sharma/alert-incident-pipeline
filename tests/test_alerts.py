@@ -227,3 +227,21 @@ def test_failed_notification_is_retried_later(client, monkeypatch):
     assert notification.status == "pending"
     assert notification.attempts == 1
     assert notification.next_attempt_at is not None
+
+
+def test_resolved_incident_creates_second_notification(client):
+    firing = NEW_ALERTS["alerts"][0]
+    resolved = {**firing, "external_id": "am-1002", "status": "resolved"}
+    client.post(
+        "/alerts",
+        json={"alerts": [firing, resolved]},
+        headers={"X-API-Key": settings.api_key},
+    )
+    run_worker()
+
+    with TestingSessionLocal() as session:
+        events = session.scalars(
+            select(Notification.event).order_by(Notification.id)
+        ).all()
+
+    assert events == ["incident_opened", "incident_resolved"]
