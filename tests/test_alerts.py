@@ -1,10 +1,11 @@
 from concurrent.futures import ThreadPoolExecutor
 
+import httpx
 from sqlalchemy import select, update
 
 from app.config import settings
-from app.models import Alert
-from app.worker import process_batch
+from app.models import Alert, Notification
+from app.worker import process_batch, send_notifications
 from tests.conftest import TestingSessionLocal
 
 NEW_ALERTS = {
@@ -177,3 +178,52 @@ def test_dead_alert_is_listed_with_status_dead(client, monkeypatch):
     assert [alert["external_id"] for alert in dead.json()] == ["am-1001"]
     assert dead.json()[0]["attempts"] == 5
     assert pending.json() == []
+
+
+def test_new_incident_creates_pending_notification(client):
+    client.post("/alerts", json=NEW_ALERTS, headers={"X-API-Key": settings.api_key})
+    run_worker()
+
+    with TestingSessionLocal() as session:
+        notifications = session.scalars(select(Notification)).all()
+
+    assert [(n.event, n.status) for n in notifications] == [
+        ("incident_opened", "pending")
+    ]
+
+
+def run_sender():
+    with TestingSessionLocal() as session:
+        send_notifications(session)
+
+
+def get_notification():
+    with TestingSessionLocal() as session:
+        return session.scalar(select(Notification))
+
+
+def broken_webhook(notification):
+    raise httpx.ConnectError("receiver down")
+
+
+def test_pending_notification_is_sent(client, monkeypatch):
+    sent = []
+    monkeypatch.setattr("app.worker.send_notification", sent.append)
+    client.post("/alerts", json=NEW_ALERTS, headers={"X-API-Key": settings.api_key})
+    run_worker()
+    run_sender()
+
+    assert len(sent) == 1
+    assert get_notification().status == "sent"
+
+
+def test_failed_notification_is_retried_later(client, monkeypatch):
+    monkeypatch.setattr("app.worker.send_notification", broken_webhook)
+    client.post("/alerts", json=NEW_ALERTS, headers={"X-API-Key": settings.api_key})
+    run_worker()
+    run_sender()
+
+    notification = get_notification()
+    assert notification.status == "pending"
+    assert notification.attempts == 1
+    assert notification.next_attempt_at is not None

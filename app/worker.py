@@ -1,11 +1,13 @@
 import time
 from datetime import UTC, datetime, timedelta
 
+import httpx
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
+from app.config import settings
 from app.db import SessionLocal
-from app.models import Alert, Incident, IncidentEvent
+from app.models import Alert, Incident, IncidentEvent, Notification
 
 
 def add_to_incident(db: Session, alert: Alert) -> None:
@@ -24,6 +26,7 @@ def add_to_incident(db: Session, alert: Alert) -> None:
         )
         db.add(incident)
         db.flush()
+        db.add(Notification(incident_id=incident.id, event="incident_opened"))
 
     db.add(
         IncidentEvent(
@@ -46,6 +49,7 @@ def resolve_incident(db: Session, alert: Alert) -> None:
 
     incident.status = "resolved"
     incident.resolved_at = datetime.now(UTC)
+    db.add(Notification(incident_id=incident.id, event="incident_resolved"))
     db.add(
         IncidentEvent(
             incident_id=incident.id,
@@ -96,14 +100,64 @@ def process_batch(db: Session) -> int:
     return len(alerts)
 
 
+def send_notification(notification: Notification) -> None:
+    response = httpx.post(
+        settings.webhook_url,
+        json={
+            "id": notification.id,
+            "incident_id": notification.incident_id,
+            "event": notification.event,
+        },
+        timeout=5,
+    )
+    response.raise_for_status()
+
+
+def send_notifications(db: Session) -> int:
+    now = datetime.now(UTC)
+    query = (
+        select(Notification)
+        .where(
+            Notification.status == "pending",
+            or_(
+                Notification.next_attempt_at.is_(None),
+                Notification.next_attempt_at <= now,
+            ),
+        )
+        .order_by(Notification.id)
+        .limit(BATCH_SIZE)
+        .with_for_update(skip_locked=True)
+    )
+    notifications = db.scalars(query).all()
+
+    for notification in notifications:
+        try:
+            send_notification(notification)
+            notification.status = "sent"
+        except httpx.HTTPError:
+            notification.attempts += 1
+            if notification.attempts >= MAX_ATTEMPTS:
+                notification.status = "dead"
+            else:
+                notification.next_attempt_at = now + timedelta(
+                    seconds=2**notification.attempts
+                )
+
+    db.commit()
+    return len(notifications)
+
+
 def main() -> None:
     print("Worker started")
     while True:
         with SessionLocal() as db:
             handled = process_batch(db)
+            notified = send_notifications(db)
         if handled:
             print(f"Processed {handled} alerts")
-        else:
+        if notified:
+            print(f"Handled {notified} notifications")
+        if not handled and not notified:
             time.sleep(1)
 
 

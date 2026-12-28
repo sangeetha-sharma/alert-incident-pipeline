@@ -24,8 +24,15 @@ services:
     command: python -m app.worker
     environment:
       DATABASE_URL: postgresql+psycopg://postgres:postgres@db:5432/incidents
+      WEBHOOK_URL: http://receiver:9000/webhook
     depends_on:
       - db
+      - receiver
+
+  receiver:
+    build: .
+    command: fastapi run fake_receiver.py --port 9000
+
 
 volumes:
   pgdata:
