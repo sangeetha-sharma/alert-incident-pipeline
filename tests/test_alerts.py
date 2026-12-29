@@ -1,6 +1,7 @@
 from concurrent.futures import ThreadPoolExecutor
 
 import httpx
+from prometheus_client import REGISTRY
 from sqlalchemy import select, update
 
 from app.config import settings
@@ -245,3 +246,23 @@ def test_resolved_incident_creates_second_notification(client):
         ).all()
 
     assert events == ["incident_opened", "incident_resolved"]
+
+
+def test_metrics_show_received_and_pending_alerts(client):
+    before = REGISTRY.get_sample_value("alerts_received_total")
+    client.post("/alerts", json=NEW_ALERTS, headers={"X-API-Key": settings.api_key})
+
+    response = client.get("/metrics")
+
+    assert response.status_code == 200
+    assert f"alerts_received_total {before + 1}" in response.text
+    assert "alerts_pending 1.0" in response.text
+
+
+def test_worker_counts_processed_alerts(client):
+    before = REGISTRY.get_sample_value("alerts_processed_total")
+    client.post("/alerts", json=NEW_ALERTS, headers={"X-API-Key": settings.api_key})
+
+    run_worker()
+
+    assert REGISTRY.get_sample_value("alerts_processed_total") == before + 1

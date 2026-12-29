@@ -22,6 +22,8 @@ services:
   worker:
     build: .
     command: python -m app.worker
+    ports:
+      - "8001:8001"
     environment:
       DATABASE_URL: postgresql+psycopg://postgres:postgres@db:5432/incidents
       WEBHOOK_URL: http://receiver:9000/webhook

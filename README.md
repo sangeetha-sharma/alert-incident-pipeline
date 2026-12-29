@@ -4,7 +4,7 @@
 
 A backend service that receives alerts from monitoring tools, removes duplicates, groups them into incidents, processes them in the background with retries, and sends notifications.
 
-**Status:** in progress. Next: metrics and AI summaries of resolved incidents (v1.0).
+**Status:** v1.0 released.
 
 ## How it works
 ```mermaid
@@ -17,7 +17,7 @@ flowchart LR
 ```
 
 ## Stack
-Python, FastAPI, PostgreSQL, SQLAlchemy, Alembic, Docker Compose, pytest, GitHub Actions.
+Python, FastAPI, PostgreSQL, SQLAlchemy, Alembic, Docker Compose, pytest, GitHub Actions, Prometheus metrics.
 
 ## Run locally
 ```bash
@@ -45,6 +45,7 @@ uv run pytest
 - `GET /incidents/{id}/timeline`: the incident's events, oldest first (404 if missing)
 - `POST /alerts`: receive a batch of alerts from a monitoring tool (webhook). Needs the `X-API-Key` header, 401 if missing or wrong. The local key is `dev-api-key`; set `API_KEY` to change it.
 - `GET /alerts?status=dead`: list alerts, optionally by processing status (`pending`, `processed`, `dead`). Needs the `X-API-Key` header.
+- `GET /metrics`: metrics in Prometheus format. The API (port 8000) shows alerts received and alerts pending. The worker is a separate process, so it has its own page (http://localhost:8001/metrics) with alerts processed and processing time.
 - Idempotent: each alert's `external_id` is stored once. Sending the same alert again still returns 202, with `"stored": 0`. The response is `{"received": n, "stored": m}`.
 - Dedup: the worker adds each new `firing` alert to the open incident with the same `fingerprint` (or creates one) and adds an `alert_received` event to its timeline. At most one open incident per fingerprint (partial unique index).
 - Auto-resolve: for each new `resolved` alert, the worker resolves the open incident with the same `fingerprint`, sets `resolved_at` and adds an `alert_resolved` event. If no incident is open, the alert is only stored.
@@ -65,4 +66,4 @@ Each status change also writes a timeline event, in the same transaction as the 
 - [x] **v0.1** Incident core: create, list and update incidents with a status state machine
 - [x] **v0.2** Alert ingestion: idempotent alerts, deduplicated into incidents
 - [x] **v0.3** Background processing: Postgres-based queue, retries, dead letters, outbox notifications
-- [ ] **v1.0** Metrics and AI summaries of resolved incidents
+- [x] **v1.0** Metrics: alerts received, processed, pending, and processing time
