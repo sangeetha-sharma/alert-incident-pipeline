@@ -2,6 +2,7 @@ import time
 from datetime import UTC, datetime, timedelta
 
 import httpx
+from prometheus_client import Counter, Histogram, start_http_server
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
@@ -61,6 +62,10 @@ def resolve_incident(db: Session, alert: Alert) -> None:
 
 BATCH_SIZE = 10
 MAX_ATTEMPTS = 5
+ALERTS_PROCESSED = Counter("alerts_processed_total", "Alerts processed by the worker")
+PROCESSING_SECONDS = Histogram(
+    "alert_processing_seconds", "Time to process one alert, in seconds"
+)
 
 
 def process_alert(db: Session, alert: Alert) -> None:
@@ -83,12 +88,13 @@ def process_batch(db: Session) -> int:
         .with_for_update(skip_locked=True)
     )
     alerts = db.scalars(query).all()
-
+    processed = 0
     for alert in alerts:
         try:
-            with db.begin_nested():
+            with PROCESSING_SECONDS.time(), db.begin_nested():
                 process_alert(db, alert)
                 alert.processing_status = "processed"
+            processed += 1
         except Exception:  # noqa: BLE001 - any failure = retry this alert later
             alert.attempts += 1
             if alert.attempts >= MAX_ATTEMPTS:
@@ -97,6 +103,7 @@ def process_batch(db: Session) -> int:
                 alert.next_attempt_at = now + timedelta(seconds=2**alert.attempts)
 
     db.commit()
+    ALERTS_PROCESSED.inc(processed)
     return len(alerts)
 
 
@@ -149,6 +156,7 @@ def send_notifications(db: Session) -> int:
 
 def main() -> None:
     print("Worker started")
+    start_http_server(8001)
     while True:
         with SessionLocal() as db:
             handled = process_batch(db)

@@ -3,7 +3,8 @@ from datetime import UTC, datetime
 from typing import Annotated
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Response, status
-from sqlalchemy import select
+from prometheus_client import CONTENT_TYPE_LATEST, Counter, Gauge, generate_latest
+from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
@@ -23,6 +24,8 @@ from app.schemas import (
 
 app = FastAPI(title="Alert Incident Pipeline")
 DbSession = Annotated[Session, Depends(get_db)]
+ALERTS_RECEIVED = Counter("alerts_received_total", "Alerts received by POST /alerts")
+ALERTS_PENDING = Gauge("alerts_pending", "Alerts waiting to be processed")
 ALLOWED_TRANSITIONS = {
     "open": {"acknowledged", "resolved"},
     "acknowledged": {"resolved"},
@@ -37,6 +40,17 @@ def health(response: Response) -> dict[str, str]:
 
     response.status_code = status.HTTP_503_SERVICE_UNAVAILABLE
     return {"status": "error", "database": "unavailable"}
+
+
+@app.get("/metrics")
+def metrics(db: DbSession) -> Response:
+    pending = db.scalar(
+        select(func.count())
+        .select_from(Alert)
+        .where(Alert.processing_status == "pending")
+    )
+    ALERTS_PENDING.set(pending)
+    return Response(generate_latest(), media_type=CONTENT_TYPE_LATEST)
 
 
 @app.post(
@@ -134,6 +148,7 @@ def receive_alerts(data: AlertWebhook, db: DbSession) -> dict[str, int]:
     stored_alerts = db.scalars(query).all()
 
     db.commit()
+    ALERTS_RECEIVED.inc(len(rows))
     return {"received": len(rows), "stored": len(stored_alerts)}
 
 
